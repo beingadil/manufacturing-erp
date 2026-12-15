@@ -18,7 +18,7 @@ import {
   isStorageWritesSuspended,
 } from '../sqlite/SQLiteStorageAdapter';
 import { diffState } from './rowDiff';
-import { NORMALIZED_COLLECTIONS, SCALAR_KEYS } from './schema';
+import { NORMALIZED_COLLECTIONS, SCALAR_KEYS, tableFor } from './schema';
 import type { RowOp } from './types';
 
 const ERP_KEY = 'erp-storage';
@@ -50,7 +50,7 @@ async function readArraysFromRows(): Promise<Record<string, unknown[]>> {
   const adapter = dbService.getAdapter();
   for (const collection of NORMALIZED_COLLECTIONS) {
     try {
-      const rows = await adapter.query<{ data: string }>(`SELECT data FROM ${collection}`);
+      const rows = await adapter.query<{ data: string }>(`SELECT data FROM ${tableFor(collection)}`);
       out[collection] = rows.map(r => {
         try {
           return JSON.parse(r.data);

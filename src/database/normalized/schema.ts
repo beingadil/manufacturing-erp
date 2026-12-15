@@ -97,14 +97,19 @@ export function dateFieldFor(collection: NormalizedCollection): string | null {
   return DATE_FIELD[collection] ?? null;
 }
 
-/** Table name for a collection (identical to the collection name). */
+/**
+ * Table name for a collection. Prefix `norm_` avoids colliding with the legacy
+ * `createAllTables()` schema tables (categories, materials, vouchers, …) which
+ * share the collection names but have a different (id, date, data) shape — the
+ * legacy schema would otherwise win under CREATE TABLE IF NOT EXISTS.
+ */
 export function tableFor(collection: NormalizedCollection): string {
-  return collection;
+  return `norm_${collection}`;
 }
 
 /** Archive table name for a transactional collection. */
 export function archiveTableFor(collection: TransactionalCollection): string {
-  return `${collection}_archive`;
+  return `norm_${collection}_archive`;
 }
 
 /** True if a collection is transactional (archivable). */

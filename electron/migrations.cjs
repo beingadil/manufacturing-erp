@@ -138,7 +138,7 @@ const MIGRATIONS = [
         const rows = state[c];
         if (!Array.isArray(rows) || rows.length === 0) continue;
         const stmt = db.prepare(
-          `INSERT INTO ${c} (id, date, data) VALUES (?, ?, ?)
+          `INSERT INTO norm_${c} (id, date, data) VALUES (?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET date = excluded.date, data = excluded.data`
         );
         for (const row of rows) {
@@ -153,7 +153,7 @@ const MIGRATIONS = [
       // Verify: each normalized table's row count must match the blob's count.
       const counts = {};
       for (const c of NORMALIZED_COLLECTIONS) {
-        counts[c] = db.prepare(`SELECT COUNT(*) AS c FROM ${c}`).get().c;
+        counts[c] = db.prepare(`SELECT COUNT(*) AS c FROM norm_${c}`).get().c;
       }
       const mismatches = [];
       for (const [c, expected] of insert) {

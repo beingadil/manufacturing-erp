@@ -19,7 +19,7 @@ describe('diffState — row operations', () => {
 
     expect(diff.rowOps).toHaveLength(1);
     expect(diff.rowOps[0]).toMatchObject({ collection: 'vouchers', id: 'v2', op: 'insert' });
-    expect(diff.rowOps[0].sql).toContain('INSERT INTO vouchers');
+    expect(diff.rowOps[0].sql).toContain('INSERT INTO norm_vouchers');
     expect(diff.rowOps[0].params).toEqual(['v2', '2026-12-15', JSON.stringify(next.vouchers[1])]);
   });
 
@@ -30,7 +30,7 @@ describe('diffState — row operations', () => {
 
     expect(diff.rowOps).toHaveLength(1);
     expect(diff.rowOps[0]).toMatchObject({ collection: 'vouchers', id: 'v2', op: 'delete' });
-    expect(diff.rowOps[0].sql).toBe('DELETE FROM vouchers WHERE id = ?');
+    expect(diff.rowOps[0].sql).toBe('DELETE FROM norm_vouchers WHERE id = ?');
   });
 
   it('emits UPSERT for changed rows, leaves unchanged rows alone', () => {

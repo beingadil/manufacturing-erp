@@ -312,12 +312,15 @@ const TRANSACTIONAL_COLLECTIONS = [
 function createNormalizedTables(db) {
   const stmts = [];
   for (const c of NORMALIZED_COLLECTIONS) {
-    stmts.push(`CREATE TABLE IF NOT EXISTS ${c} (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
-    stmts.push(`CREATE INDEX IF NOT EXISTS idx_${c}_date ON ${c}(date)`);
+    // `norm_` prefix avoids colliding with the legacy createAllTables() schema
+    // tables (categories, materials, vouchers, …) that share these names but
+    // have a different (id, date, data) shape.
+    stmts.push(`CREATE TABLE IF NOT EXISTS norm_${c} (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
+    stmts.push(`CREATE INDEX IF NOT EXISTS idx_norm_${c}_date ON norm_${c}(date)`);
   }
   for (const c of TRANSACTIONAL_COLLECTIONS) {
-    stmts.push(`CREATE TABLE IF NOT EXISTS ${c}_archive (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
-    stmts.push(`CREATE INDEX IF NOT EXISTS idx_${c}_archive_date ON ${c}_archive(date)`);
+    stmts.push(`CREATE TABLE IF NOT EXISTS norm_${c}_archive (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
+    stmts.push(`CREATE INDEX IF NOT EXISTS idx_norm_${c}_archive_date ON norm_${c}_archive(date)`);
   }
   db.exec(stmts.join(';\n'));
 }
@@ -348,17 +351,17 @@ function archiveOldTransactions(db) {
     try {
       const moved = db.transaction(() => {
         db.prepare(
-          `INSERT INTO ${c}_archive (id, date, data)
-           SELECT id, date, data FROM ${c}
+          `INSERT INTO norm_${c}_archive (id, date, data)
+           SELECT id, date, data FROM norm_${c}
            WHERE date IS NOT NULL AND date < ?
            ON CONFLICT(id) DO UPDATE SET date = excluded.date, data = excluded.data`
         ).run(cutoff);
         db.prepare(
-          `DELETE FROM ${c} WHERE date IS NOT NULL AND date < ?`
+          `DELETE FROM norm_${c} WHERE date IS NOT NULL AND date < ?`
         ).run(cutoff);
       })();
       // Count what moved for the report.
-      const remaining = db.prepare(`SELECT COUNT(*) AS c FROM ${c}_archive`).get().c;
+      const remaining = db.prepare(`SELECT COUNT(*) AS c FROM norm_${c}_archive`).get().c;
       if (remaining > 0) archived[c] = remaining;
     } catch (e) {
       console.warn(`[DB] Archival for ${c} skipped:`, e.message);

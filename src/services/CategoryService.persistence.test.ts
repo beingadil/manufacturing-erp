@@ -129,7 +129,7 @@ describe("CategoryService persistence (end-to-end)", () => {
     // Wait for the async persist write to land in the normalized categories table
     // with the EDITED value (the first create row is superseded by the update).
     await vi.waitFor(() => {
-      const row = collectionMap("categories").get(id);
+      const row = collectionMap("norm_categories").get(id);
       expect(row).toBeDefined();
       const parsed = JSON.parse(row!.data);
       expect(parsed.name).toBe("Steel Edited");
