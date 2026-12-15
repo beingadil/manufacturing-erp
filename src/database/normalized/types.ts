@@ -7,29 +7,11 @@
  */
 
 import type { SQLParams } from '../../electron/shared/databaseTypes';
+import type { NormalizedCollection } from './schema';
 
-/** Which collection a row operation targets. */
-export type RowOpCollection =
-  | 'accountSubtypes'
-  | 'batches'
-  | 'categories'
-  | 'customers'
-  | 'finishedGoodsLots'
-  | 'inventoryMovements'
-  | 'journalEntries'
-  | 'manufacturingOrders'
-  | 'materials'
-  | 'processorBills'
-  | 'processingLosses'
-  | 'processingReceipts'
-  | 'processingSends'
-  | 'processingStages'
-  | 'processors'
-  | 'products'
-  | 'purchases'
-  | 'sales'
-  | 'suppliers'
-  | 'vouchers';
+/** Which collection a row operation targets. Derived from NORMALIZED_COLLECTIONS
+ * so the type can never drift from the actual collection list. */
+export type RowOpCollection = NormalizedCollection;
 
 /**
  * A single row write/delete. `sql` is a fully-formed statement with `?`

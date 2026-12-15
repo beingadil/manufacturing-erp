@@ -294,7 +294,7 @@ function createAllTables() {
 // The collection list mirrors src/database/normalized/schema.ts (NORMALIZED_COLLECTIONS
 // + TRANSACTIONAL_COLLECTIONS). Keep the two in sync if collections are added.
 const NORMALIZED_COLLECTIONS = [
-  'accountSubtypes', 'batches', 'categories', 'customers', 'finishedGoodsLots',
+  'accountSubtypes', 'accounts', 'batches', 'categories', 'customers', 'finishedGoodsLots',
   'inventoryMovements', 'journalEntries', 'manufacturingOrders', 'materials',
   'processorBills', 'processingLosses', 'processingReceipts', 'processingSends',
   'processingStages', 'processors', 'products', 'purchases', 'sales',
@@ -672,12 +672,21 @@ function importBackupFromPath(sourcePath) {
 
 // ─── Unified Backup Bundle (manifest + SQLite in one .merpbak file) ───────
 
+// Legacy schema tables (created by createAllTables()) that a backup must
+// contain. Normalized tables (norm_*) are the live store post-migration and
+// are appended here so the backup manifest and restore validation cover them
+// too — VACUUM INTO captures the whole file, but the manifest must report and
+// verify the normalized row tables honestly.
 const BACKUP_TABLES = [
   'categories', 'materials', 'processors', 'suppliers', 'customers', 'products',
   'purchases', 'processingSends', 'processingReceipts', 'processorBills', 'sales',
   'accountSubtypes', 'accounts', 'vouchers', 'journalEntries',
   'batches', 'inventoryMovements', 'key_value_store',
 ];
+
+// Normalized row tables (created by createNormalizedTables()). Built from the
+// same collection list so the two can never drift apart.
+const NORM_BACKUP_TABLES = NORMALIZED_COLLECTIONS.map(c => `norm_${c}`);
 
 // Build the manifest FROM THE SNAPSHOT BYTES that will actually be embedded
 // in the bundle. Counts and store keys are read from the snapshot itself, so
@@ -694,7 +703,7 @@ function buildBackupManifest(dbBytes, snapshotPath) {
     } catch (_e) {
       stores = [];
     }
-    tableRowCounts = countRequiredTables(probe, BACKUP_TABLES);
+    tableRowCounts = { ...countRequiredTables(probe, BACKUP_TABLES), ...countRequiredTables(probe, NORM_BACKUP_TABLES) };
   } finally {
     try { probe.close(); } catch (_e) { /* best effort */ }
   }
@@ -936,7 +945,7 @@ function verifyRestoredDatabase(handle, manifest) {
     const tables = new Set(
       handle.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name)
     );
-    const missing = BACKUP_TABLES.filter(t => !tables.has(t));
+    const missing = [...BACKUP_TABLES, ...NORM_BACKUP_TABLES].filter(t => !tables.has(t));
     if (missing.length > 0) {
       return { ok: false, error: 'Missing required tables after restore: ' + missing.join(', ') };
     }

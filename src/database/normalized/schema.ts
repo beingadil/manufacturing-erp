@@ -13,6 +13,7 @@
 /** Array collections persisted as normalized rows. Table name = collection name. */
 export const NORMALIZED_COLLECTIONS = [
   'accountSubtypes',
+  'accounts',
   'batches',
   'categories',
   'customers',

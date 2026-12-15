@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ERP_STORAGE_DATA_KEYS, partializeERPState } from './useERPStore';
+import { NORMALIZED_COLLECTIONS, SCALAR_KEYS } from '../database/normalized/schema';
 
 /**
  * Regression-proof for the erp-storage persist allowlist. If a new state key
@@ -49,6 +50,21 @@ describe('ERP_STORAGE_DATA_KEYS — persist allowlist', () => {
     expect([...ERP_STORAGE_DATA_KEYS].sort()).toEqual(
       [...BACKUP_DATA_KEYS, 'trailVersion', 'narrationCopyFixVersion'].sort(),
     );
+  });
+
+  it('every persisted array key is covered by the normalized schema (no data-loss gap)', () => {
+    // The normalized persistence path persists array collections as rows
+    // (NORMALIZED_COLLECTIONS) and scalar config as a bounded blob
+    // (SCALAR_KEYS). A persisted array key that is NOT in NORMALIZED_COLLECTIONS
+    // would be silently dropped on every write — a data-loss bug. This guard
+    // fails if any array key in the allowlist escapes the normalized coverage.
+    const scalarSet = new Set<string>(SCALAR_KEYS as readonly string[]);
+    const normalizedSet = new Set<string>(NORMALIZED_COLLECTIONS as readonly string[]);
+    for (const key of ERP_STORAGE_DATA_KEYS) {
+      // Scalars are handled by the blob; everything else must be a normalized collection.
+      if (scalarSet.has(key)) continue;
+      expect(normalizedSet.has(key), `Array key '${key}' is persisted but not normalized — it would be dropped on write`).toBe(true);
+    }
   });
 });
 
