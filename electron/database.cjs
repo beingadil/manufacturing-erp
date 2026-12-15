@@ -68,6 +68,14 @@ function initializeDatabase() {
     throw e;
   }
 
+  // Retention archival: prune old closed transactions to archive tables so the
+  // live dataset stays bounded under sustained daily entry volume.
+  try {
+    archiveOldTransactions(db);
+  } catch (e) {
+    console.warn('[DB] Archival failed (non-fatal):', e.message);
+  }
+
   // Run integrity check — a failed check must be LOUD (the app may be about
   // to run on a corrupt database), not a silent log line.
   let integrityStatus = 'ok';
@@ -312,6 +320,55 @@ function createNormalizedTables(db) {
     stmts.push(`CREATE INDEX IF NOT EXISTS idx_${c}_archive_date ON ${c}_archive(date)`);
   }
   db.exec(stmts.join(';\n'));
+}
+
+// ─── Archival (Phase 5) ─────────────────────────────────────────────────────
+// Retention-based pruning: move transactional rows older than the retention
+// window from the live table into its <collection>_archive table. This bounds
+// the live dataset so 1000 entries/day never grows the live tables without
+// limit — old closed transactions stay restorable in the archive.
+//
+// Idempotent and set-based: INSERT...SELECT with ON CONFLICT into the archive,
+// then DELETE the same rows from the live table, all in one transaction per
+// collection. Re-running is a no-op once rows are archived.
+//
+// Retention window: ERP_RETENTION_MONTHS env var (default 12 months).
+function retentionMonths() {
+  const m = parseInt(process.env.ERP_RETENTION_MONTHS || '12', 10);
+  return Number.isFinite(m) && m > 0 ? m : 12;
+}
+
+function archiveOldTransactions(db) {
+  const months = retentionMonths();
+  const d = new Date();
+  d.setMonth(d.getMonth() - months);
+  const cutoff = d.toISOString().slice(0, 10); // 'YYYY-MM-DD'
+  const archived = {};
+  for (const c of TRANSACTIONAL_COLLECTIONS) {
+    try {
+      const moved = db.transaction(() => {
+        db.prepare(
+          `INSERT INTO ${c}_archive (id, date, data)
+           SELECT id, date, data FROM ${c}
+           WHERE date IS NOT NULL AND date < ?
+           ON CONFLICT(id) DO UPDATE SET date = excluded.date, data = excluded.data`
+        ).run(cutoff);
+        db.prepare(
+          `DELETE FROM ${c} WHERE date IS NOT NULL AND date < ?`
+        ).run(cutoff);
+      })();
+      // Count what moved for the report.
+      const remaining = db.prepare(`SELECT COUNT(*) AS c FROM ${c}_archive`).get().c;
+      if (remaining > 0) archived[c] = remaining;
+    } catch (e) {
+      console.warn(`[DB] Archival for ${c} skipped:`, e.message);
+    }
+  }
+  if (Object.keys(archived).length > 0) {
+    console.log(`[DB] Archival: rows older than ${cutoff} (${months}mo) in archive:`,
+      JSON.stringify(archived));
+  }
+  return { cutoff, archived };
 }
 
 // ─── CRUD Operations ──────────────────────────────────────────────────────────
