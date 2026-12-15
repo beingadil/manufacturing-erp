@@ -7,6 +7,7 @@ import {
   getSystemInventoryAccount,
   getSystemProcessingLossAccount,
 } from './accountClassification';
+import { round2 } from './rounding';
 
 /**
  * Voucher legs for the manufacturing redesign. Every builder returns a
@@ -21,8 +22,6 @@ export interface PostingLine {
   credit: number;
   narration?: string;
 }
-
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 function requireAccount(account: Account | undefined, label: string): Account {
   if (!account) {

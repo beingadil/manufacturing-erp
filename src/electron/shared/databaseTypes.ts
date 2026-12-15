@@ -1,16 +1,16 @@
-export const IPC_CHANNELS = {
-  DB_INITIALIZE: 'db:initialize',
-  DB_QUERY: 'db:query',
-  DB_QUERY_ONE: 'db:queryOne',
-  DB_EXECUTE: 'db:execute',
-  DB_TRANSACTION: 'db:transaction',
-  DB_CLOSE: 'db:close',
-} as const;
+/**
+ * A single value that can be bound to a SQLite statement parameter. better-sqlite3
+ * accepts these natively; anything else must be serialized before binding.
+ */
+export type SQLParam = number | string | bigint | Uint8Array | boolean | null;
+
+/** The parameter list for a prepared statement. */
+export type SQLParams = SQLParam[];
 
 export interface DBRequest {
   id: string; // Unique message ID
   sql: string;
-  params?: any[];
+  params?: SQLParams;
 }
 
 export interface DBResponse<T = any> {
@@ -28,7 +28,7 @@ export interface TransactionRequest {
   operations: {
     type: 'query' | 'execute';
     sql: string;
-    params?: any[];
+    params?: SQLParams;
   }[];
 }
 

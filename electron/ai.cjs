@@ -89,7 +89,13 @@ async function groqFetch(pathname, options) {
 
 async function chat(payload) {
   const cfg = loadConfig();
-  const body = { model: cfg.model, messages: payload.messages, temperature: payload.temperature === undefined ? 0 : payload.temperature };
+  // Honor an explicit model from the payload so the renderer's fallback loop
+  // can actually try each candidate. When none is given, fall back to the
+  // persisted config — the renderer always supplies one during fallback.
+  const model = (payload && typeof payload.model === 'string' && payload.model.trim())
+    ? payload.model.trim()
+    : cfg.model;
+  const body = { model, messages: payload.messages, temperature: payload.temperature === undefined ? 0 : payload.temperature };
   if (payload.tools && payload.tools.length > 0) {
     body.tools = payload.tools;
     body.tool_choice = 'auto';

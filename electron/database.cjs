@@ -89,6 +89,25 @@ function initializeDatabase() {
   return { success: true, integrity: integrityStatus };
 }
 
+// ─── Table creation ─────────────────────────────────────────────────────────
+// NOTE ON STORAGE MODEL: the working application data (materials, purchases,
+// vouchers, journal entries, batches, etc.) is NOT written row-by-row into the
+// normalized tables below. It is serialized as a single JSON blob into the
+// `key_value_store` table by the renderer's SQLiteStorageAdapter (see
+// src/database/sqlite/SQLiteStorageAdapter.ts), and all reads/writes flow
+// through that blob. Invariants are enforced in JS by the store middleware
+// (src/store/databaseMiddleware.ts) and the accounting engine, not by these
+// tables' FK/unique constraints.
+//
+// The normalized tables created here serve a different, real purpose: they are
+// the SCHEMA CONTRACT for backups. BACKUP_TABLES (below) lists the tables a
+// valid manufacturing-erp database must contain; validateCandidateDatabase()
+// and verifyRestoredDatabase() use that list to confirm a backup/snapshot is a
+// genuine ERP database before it is allowed to replace the live file. The
+// table definitions also give the on-disk format a stable, self-describing
+// shape that survives restore/import validation. They are created on every
+// boot so a fresh install has the full contract in place even though the
+// blob holds the live data.
 function createAllTables() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS categories (

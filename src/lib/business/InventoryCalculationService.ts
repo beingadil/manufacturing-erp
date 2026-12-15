@@ -1,5 +1,6 @@
 import { Batch, ManufacturingOrder, ProcessingReceipt, ProcessingSend, ProcessingStage, Product, RawMaterial, Sale } from '../../types/erp';
 import { AppError } from '../errorHandler';
+import { round2 } from '../accounting/rounding';
 import { roundQty } from './ProductAssemblyService';
 
 export interface BatchStageValue {
@@ -578,9 +579,9 @@ export class InventoryCalculationService {
       batches: work,
       fromProcessor: p1.consumed,
       fromAvailable,
-      cost: Math.round((p1.cost + costFromAvailable + Number.EPSILON) * 100) / 100,
-      costFromProcessor: Math.round((p1.cost + Number.EPSILON) * 100) / 100,
-      costFromAvailable: Math.round((costFromAvailable + Number.EPSILON) * 100) / 100,
+      cost: round2(p1.cost + costFromAvailable),
+      costFromProcessor: round2(p1.cost),
+      costFromAvailable: round2(costFromAvailable),
       attributions: [...attrs.values()].filter(a => a.fromProcessor > 0 || a.fromAvailable > 0),
     };
   }

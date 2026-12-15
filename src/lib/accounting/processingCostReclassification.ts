@@ -6,6 +6,7 @@ import type {
   RawMaterial,
 } from '../../types/erp';
 import { isManufacturingEnabled } from '../business/ManufacturingService';
+import { round2 } from './rounding';
 
 /**
  * One-time capitalization of processing charges that the pre-v4 policy posted
@@ -48,8 +49,6 @@ export interface ReclassificationPreview {
   batchCount: number;
   lines: ReclassificationLine[];
 }
-
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** Pcs of this batch that are still owned at any stage (raw, WIP, finished). */
 export function onHandPcs(batch: Batch): number {

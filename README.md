@@ -80,7 +80,7 @@ source of truth**.
 ```
 +------------------------------------------+
 |  Renderer - sandboxed                     |
-|  React 18 / Router 7 / Zustand / Radix    |
+|  React 19 / Router 7 / Zustand / Radix    |
 +-----------------+------------------------+
                  | electronDB
                  | electronAI
@@ -108,6 +108,11 @@ source of truth**.
 
 - **SQLite is authoritative.** The renderer reads and writes through the `electronDB`
   bridge; the `.sqlite` file on disk is the real record.
+- **Live data is one JSON blob.** The whole ERP state is serialized into the `key_value_store`
+  table under the `erp-storage` key (not written row-by-row to the normalized tables). The
+  normalized tables are the **backup schema contract** — they validate that a `.merpbak` is a
+  genuine ERP database before it can replace the live file. See
+  [`docs/DATABASE_ARCHITECTURE.md`](docs/DATABASE_ARCHITECTURE.md).
 - **The localStorage mirror can never silently overwrite a restored database.** A cached
   value is only allowed to win when it is explicitly flagged `unsynced` &mdash; and when it
   does, the winning value is written back to SQLite so the two converge. Synced mirrors are
@@ -120,10 +125,10 @@ source of truth**.
 
 | Layer | Choice |
 | --- | --- |
-| Runtime | Electron 43 |
-| UI | React 18, React Router DOM 7 |
-| Language | TypeScript 5.9 |
-| Build | Vite (`rolldown-vite`), electron-builder 25 |
+| Runtime | Electron 44 |
+| UI | React 19, React Router DOM 7 |
+| Language | TypeScript 7 |
+| Build | Vite (`rolldown-vite`), electron-builder 26 |
 | Styling | Tailwind CSS 3.4, shadcn/ui, Radix UI primitives |
 | State | Zustand 5 |
 | Persistence | SQLite via `better-sqlite3` 12 |
@@ -131,8 +136,8 @@ source of truth**.
 | Export | jsPDF + jsPDF-AutoTable, SheetJS (`xlsx`) |
 | Icons | Lucide React |
 | Updates | electron-updater |
-| Testing | Vitest 4, Testing Library |
-| Linting | Biome 2.4, tsgo (native TypeScript), ts-prune |
+| Testing | Vitest 5, Testing Library |
+| Linting | Biome 2.6, tsgo (native TypeScript), ts-prune |
 | Package manager | pnpm 10+ |
 
 ## Getting started

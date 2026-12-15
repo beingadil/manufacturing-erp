@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { DBRequest, DBResponse, ExecuteResult, TransactionRequest } from '../../electron/shared/databaseTypes';
+import { DBRequest, DBResponse, ExecuteResult, SQLParams, TransactionRequest } from '../../electron/shared/databaseTypes';
 import { ISQLiteAdapter, ISQLiteTransaction } from './ISQLiteAdapter';
 
 declare global {
@@ -49,7 +49,7 @@ export class BetterSQLite3Adapter implements ISQLiteAdapter {
     }
   }
 
-  async query<T = any>(sql: string, params?: any[]): Promise<T[]> {
+  async query<T = any>(sql: string, params?: SQLParams): Promise<T[]> {
     if (!this.isElectron()) throw new Error('Not in Electron');
     const req: DBRequest = { id: uuidv4(), sql, params };
     const res = await window.electronDB.query(req);
@@ -57,7 +57,7 @@ export class BetterSQLite3Adapter implements ISQLiteAdapter {
     return res.data as T[];
   }
 
-  async queryOne<T = any>(sql: string, params?: any[]): Promise<T | null> {
+  async queryOne<T = any>(sql: string, params?: SQLParams): Promise<T | null> {
     if (!this.isElectron()) throw new Error('Not in Electron');
     const req: DBRequest = { id: uuidv4(), sql, params };
     const res = await window.electronDB.queryOne(req);
@@ -65,7 +65,7 @@ export class BetterSQLite3Adapter implements ISQLiteAdapter {
     return res.data as T | null;
   }
 
-  async execute(sql: string, params?: any[]): Promise<ExecuteResult> {
+  async execute(sql: string, params?: SQLParams): Promise<ExecuteResult> {
     if (!this.isElectron()) throw new Error('Not in Electron');
     const req: DBRequest = { id: uuidv4(), sql, params };
     const res = await window.electronDB.execute(req);
@@ -75,22 +75,22 @@ export class BetterSQLite3Adapter implements ISQLiteAdapter {
 
   async transaction<T>(callback: (tx: ISQLiteTransaction) => Promise<T>): Promise<T> {
     if (!this.isElectron()) throw new Error('Not in Electron');
-    
+
     // In Electron, we can't easily pass a callback function over IPC to run synchronously
     // in the main process SQLite transaction.
     // Instead, we accumulate the operations and send them as a single IPC batch request.
-    const operations: { type: 'query' | 'execute'; sql: string; params?: any[] }[] = [];
-    
+    const operations: { type: 'query' | 'execute'; sql: string; params?: SQLParams }[] = [];
+
     const tx: ISQLiteTransaction = {
-      query: async <_T = any>(sql: string, params?: any[]) => {
+      query: async <_T = any>(sql: string, params?: SQLParams) => {
         operations.push({ type: 'query', sql, params });
-        // Warning: This architecture means we can't read the result of a query 
+        // Warning: This architecture means we can't read the result of a query
         // to determine the next query *within* the same transaction callback on the frontend.
         // For complex interactive transactions, logic should be moved to the main process
         // or stored procedures. For standard unit-of-work batching, this suffices.
-        return [] as any; 
+        return [] as any;
       },
-      execute: async (sql: string, params?: any[]) => {
+      execute: async (sql: string, params?: SQLParams) => {
         operations.push({ type: 'execute', sql, params });
         return { changes: 0, lastInsertRowid: 0 };
       }
@@ -102,13 +102,18 @@ export class BetterSQLite3Adapter implements ISQLiteAdapter {
 
     const req: TransactionRequest = { id: uuidv4(), operations };
     const res = await window.electronDB.transaction(req);
-    
+
     if (!res.success) {
       throw new Error(`Transaction failed: ${res.error?.message}`);
     }
-    
-    // Return a dummy value as the real results are complex to map back sequentially in this abstraction
-    return null as unknown as T;
+
+    // The main process runs the batch atomically and returns the ordered
+    // per-operation results (query arrays, or { changes, lastInsertRowid } for
+    // executes). Surface them instead of a dummy value — callers that need the
+    // rows of a query inside the batch read them here. The in-callback tx stub
+    // above cannot expose them mid-transaction (IPC is request/response), so
+    // anything that needs a prior step's result must read it from this array.
+    return res.data as unknown as T;
   }
 
   async close(): Promise<void> {

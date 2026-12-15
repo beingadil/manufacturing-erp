@@ -74,6 +74,10 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
     return null
   }
 
+  // SAFETY: the injected CSS is built only from developer-controlled theme
+  // prefixes and chart config values (color strings from code, never from user
+  // input). It never incorporates unescaped runtime/user data. Keep it that way
+  // if this block is ever extended.
   return (
     <style
       dangerouslySetInnerHTML={{

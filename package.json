@@ -31,8 +31,8 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "echo 'Do not use this command, only use lint to check'",
-    "build": "echo 'Do not use this command, only use lint to check'",
+    "dev": "vite",
+    "build": "vite build",
     "lint": "bash scripts/lint.sh",
     "deadcode": "bash scripts/deadcode.sh",
     "test": "vitest run",

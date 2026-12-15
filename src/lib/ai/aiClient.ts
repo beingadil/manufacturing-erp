@@ -27,7 +27,7 @@ interface ElectronAIBridge {
     model?: string;
     transcribeModel?: string;
   }) => Promise<IpcResult<AiPublicConfig>>;
-  chat: (payload: { messages: AiChatMessage[]; tools?: AiToolDef[]; temperature?: number }) => Promise<IpcResult<ChatChoice>>;
+  chat: (payload: { messages: AiChatMessage[]; tools?: AiToolDef[]; temperature?: number; model?: string }) => Promise<IpcResult<ChatChoice>>;
   transcribe: (payload: { audio: ArrayBuffer; mimeType: string }) => Promise<IpcResult<{ text: string }>>;
 }
 
@@ -75,7 +75,11 @@ export const aiClient = {
 
     let lastError = '';
     for (const model of modelList) {
-      const res = await window.electronAI.chat({ messages, tools });
+      // Pass the candidate model explicitly so each iteration actually requests
+      // a different model. Without this, the main process always uses the
+      // configured model from disk and every fallback attempt is identical —
+      // the loop would never switch and the fallback logic would be dead code.
+      const res = await window.electronAI.chat({ messages, tools, model });
       if (res.success && res.data) {
         // Persist the working model exactly once, so the user's next command
         // does not re-walk the fallback list. Only touch model here — leave

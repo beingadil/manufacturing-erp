@@ -7,16 +7,31 @@ import { ReportEngine } from './ReportEngine';
 export class FinancialReportService {
   static getTrialBalance(dateRange: { start: string; end: string }, searchQuery: string) {
     const { journalEntries, vouchers, accounts } = useERPStore.getState();
-    
-    const mappedEntries = journalEntries.map(entry => {
-      const voucher = vouchers.find(v => v.id === entry.voucherId);
-      return {
-          ...entry,
-          date: voucher?.date || '',
-          type: entry.debit > 0 ? 'Debit' : 'Credit',
-          amount: entry.debit > 0 ? entry.debit : entry.credit
-      };
-    });
+
+    // Cancelled/deleted vouchers never affect the books (same rule the general
+    // ledger applies). Skip their entries entirely so a voided voucher cannot
+    // silently inflate a trial balance.
+    const postedVoucherIds = new Set(
+      vouchers.filter(v => v.status !== 'Cancelled' && v.status !== 'Deleted').map(v => v.id),
+    );
+
+    const mappedEntries = journalEntries
+      .filter(entry => postedVoucherIds.has(entry.voucherId))
+      .map(entry => {
+        const voucher = vouchers.find(v => v.id === entry.voucherId);
+        // Classify by which side is non-zero. A line with neither side set
+        // (or both) carries no amount, so it is dropped rather than forced
+        // into one side — the old `debit > 0 ? Debit : Credit` labeled a zero
+        // line as a Credit line, which is misleading in the report.
+        if (entry.debit > 0) {
+          return { ...entry, date: voucher?.date || '', type: 'Debit', amount: entry.debit };
+        }
+        if (entry.credit > 0) {
+          return { ...entry, date: voucher?.date || '', type: 'Credit', amount: entry.credit };
+        }
+        return null;
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null);
 
     const filteredEntries = ReportEngine.filterByDateRange(mappedEntries, 'date', dateRange);
 
