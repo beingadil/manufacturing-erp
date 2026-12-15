@@ -14,11 +14,15 @@ export class FinancialReportService {
     const postedVoucherIds = new Set(
       vouchers.filter(v => v.status !== 'Cancelled' && v.status !== 'Deleted').map(v => v.id),
     );
+    // Index vouchers by id once (O(n)) so the per-entry lookup is O(1) instead
+    // of a linear scan — the report is over every journal entry, so this turns
+    // an O(entries × vouchers) scan into O(entries).
+    const voucherMap = new Map(vouchers.map(v => [v.id, v]));
 
     const mappedEntries = journalEntries
       .filter(entry => postedVoucherIds.has(entry.voucherId))
       .map(entry => {
-        const voucher = vouchers.find(v => v.id === entry.voucherId);
+        const voucher = voucherMap.get(entry.voucherId);
         // Classify by which side is non-zero. A line with neither side set
         // (or both) carries no amount, so it is dropped rather than forced
         // into one side — the old `debit > 0 ? Debit : Credit` labeled a zero
@@ -35,14 +39,18 @@ export class FinancialReportService {
 
     const filteredEntries = ReportEngine.filterByDateRange(mappedEntries, 'date', dateRange);
 
-    const accountsData = accounts.map(a => {
-      let debit = a.openingBalanceType === 'Debit' ? a.openingBalance : 0;
-      let credit = a.openingBalanceType === 'Credit' ? a.openingBalance : 0;
+    // Accumulate per-account in a single pass (O(entries)) instead of
+    // filtering the full entry list once per account (O(accounts × entries)).
+    const debitByAccount = new Map<string, number>();
+    const creditByAccount = new Map<string, number>();
+    for (const e of filteredEntries) {
+      if (e.type === 'Debit') debitByAccount.set(e.accountId, (debitByAccount.get(e.accountId) || 0) + e.amount);
+      else creditByAccount.set(e.accountId, (creditByAccount.get(e.accountId) || 0) + e.amount);
+    }
 
-      filteredEntries.filter(e => e.accountId === a.id).forEach(e => {
-        if (e.type === 'Debit') debit += e.amount;
-        if (e.type === 'Credit') credit += e.amount;
-      });
+    const accountsData = accounts.map(a => {
+      const debit = (a.openingBalanceType === 'Debit' ? a.openingBalance : 0) + (debitByAccount.get(a.id) || 0);
+      const credit = (a.openingBalanceType === 'Credit' ? a.openingBalance : 0) + (creditByAccount.get(a.id) || 0);
 
       const finalDebit = debit > credit ? debit - credit : 0;
       const finalCredit = credit > debit ? credit - debit : 0;
@@ -63,32 +71,45 @@ export class FinancialReportService {
   static getGeneralLedger(dateRange: { start: string; end: string }, searchQuery: string) {
     const { journalEntries, vouchers, accounts, customers, suppliers, processors } = useERPStore.getState();
 
+    // Index the lookup tables once so the per-entry work is O(1) instead of a
+    // linear scan. The general ledger is over every journal entry, so this
+    // turns O(entries × tables) lookups into O(entries).
+    const voucherMap = new Map(vouchers.map(v => [v.id, v]));
+    const accountMap = new Map(accounts.map(a => [a.id, a]));
+    const customerMap = new Map(customers.map(c => [c.id, c]));
+    const supplierMap = new Map(suppliers.map(s => [s.id, s]));
+    const processorMap = new Map(processors.map(p => [p.id, p]));
+    // Fallback party lookup: parties carrying a legacy `accountId`. Built once.
+    const customerByAccount = new Map(customers.map(c => [c.accountId, c]));
+    const supplierByAccount = new Map(suppliers.map(s => [s.accountId, s]));
+    const processorByAccount = new Map(processors.map(p => [p.accountId, p]));
+
     const mappedEntries = journalEntries.flatMap(entry => {
-      const voucher = vouchers.find(v => v.id === entry.voucherId);
+      const voucher = voucherMap.get(entry.voucherId);
       // Cancelled/deleted vouchers never affect a ledger (spec §14). Skip the
       // row entirely instead of printing an entry with an empty date.
       if (!voucher || voucher.status === 'Cancelled' || voucher.status === 'Deleted') return [];
 
-      const account = accounts.find(a => a.id === entry.accountId);
+      const account = accountMap.get(entry.accountId);
 
       // Party accounts are linked to their party through `linkedEntityId`;
       // the legacy `accountId` field on the party is only a fallback.
       let partyName = '-';
       if (account?.linkedEntityId) {
-        const customer = customers.find(c => c.id === account.linkedEntityId);
-        const supplier = suppliers.find(s => s.id === account.linkedEntityId);
-        const processor = processors.find(p => p.id === account.linkedEntityId);
+        const customer = customerMap.get(account.linkedEntityId);
+        const supplier = supplierMap.get(account.linkedEntityId);
+        const processor = processorMap.get(account.linkedEntityId);
         if (customer) partyName = customer.name;
         else if (supplier) partyName = supplier.name;
         else if (processor) partyName = processor.name;
       }
       if (partyName === '-') {
         if (account?.type === 'Assets') {
-          const customer = customers.find(c => c.accountId === account.id);
+          const customer = customerByAccount.get(account.id);
           if (customer) partyName = customer.name;
         } else if (account?.type === 'Liabilities') {
-          const supplier = suppliers.find(s => s.accountId === account.id);
-          const processor = processors.find(p => p.accountId === account.id);
+          const supplier = supplierByAccount.get(account.id);
+          const processor = processorByAccount.get(account.id);
           if (supplier) partyName = supplier.name;
           else if (processor) partyName = processor.name;
         }
