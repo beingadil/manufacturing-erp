@@ -54,6 +54,7 @@ function initializeDatabase() {
   db.pragma('cache_size = -8000');
 
   createAllTables();
+  createNormalizedTables(db);
 
   // Versioned schema migrations. Runs after createAllTables() so a brand-new
   // database bootstraps the legacy schema and then receives the same recorded
@@ -274,6 +275,43 @@ function createAllTables() {
     CREATE INDEX IF NOT EXISTS idx_inventoryMovements_materialId ON inventoryMovements(materialId);
     CREATE INDEX IF NOT EXISTS idx_inventoryMovements_date ON inventoryMovements(date);
   `);
+}
+
+// ─── Normalized persistence tables (Phase 1) ───────────────────────────────
+// Each array collection in ERP_STORAGE_DATA_KEYS is persisted as rows in its
+// own table shaped as (id, date, data) where `data` is the full JSON of the
+// row. This replaces the single erp-storage JSON blob for live data, so per-save
+// cost is proportional to the change and there is no single-string size ceiling.
+//
+// The collection list mirrors src/database/normalized/schema.ts (NORMALIZED_COLLECTIONS
+// + TRANSACTIONAL_COLLECTIONS). Keep the two in sync if collections are added.
+const NORMALIZED_COLLECTIONS = [
+  'accountSubtypes', 'batches', 'categories', 'customers', 'finishedGoodsLots',
+  'inventoryMovements', 'journalEntries', 'manufacturingOrders', 'materials',
+  'processorBills', 'processingLosses', 'processingReceipts', 'processingSends',
+  'processingStages', 'processors', 'products', 'purchases', 'sales',
+  'suppliers', 'vouchers',
+];
+const TRANSACTIONAL_COLLECTIONS = [
+  'batches', 'finishedGoodsLots', 'inventoryMovements', 'journalEntries',
+  'manufacturingOrders', 'processorBills', 'processingLosses', 'processingReceipts',
+  'processingSends', 'purchases', 'sales', 'vouchers',
+];
+
+// Idempotent: CREATE TABLE/INDEX IF NOT EXISTS. Creates the row tables, their
+// date indexes, and archive tables for transactional collections (used by the
+// archival step to hold pruned rows).
+function createNormalizedTables(db) {
+  const stmts = [];
+  for (const c of NORMALIZED_COLLECTIONS) {
+    stmts.push(`CREATE TABLE IF NOT EXISTS ${c} (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
+    stmts.push(`CREATE INDEX IF NOT EXISTS idx_${c}_date ON ${c}(date)`);
+  }
+  for (const c of TRANSACTIONAL_COLLECTIONS) {
+    stmts.push(`CREATE TABLE IF NOT EXISTS ${c}_archive (id TEXT PRIMARY KEY, date TEXT, data TEXT NOT NULL)`);
+    stmts.push(`CREATE INDEX IF NOT EXISTS idx_${c}_archive_date ON ${c}_archive(date)`);
+  }
+  db.exec(stmts.join(';\n'));
 }
 
 // ─── CRUD Operations ──────────────────────────────────────────────────────────

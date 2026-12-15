@@ -23,6 +23,24 @@ const path = require('path');
 
 const MIGRATION_TABLE = 'schemaMigrations';
 
+// Normalized persistence (Phase 3): the collection list and date fields for the
+// blob→rows migration. Mirrors src/database/normalized/schema.ts. Each array
+// collection in the erp-storage blob is written to its own (id, date, data) row
+// table; `data` holds the full JSON row so no field is dropped.
+const NORMALIZED_COLLECTIONS = [
+  'accountSubtypes', 'batches', 'categories', 'customers', 'finishedGoodsLots',
+  'inventoryMovements', 'journalEntries', 'manufacturingOrders', 'materials',
+  'processorBills', 'processingLosses', 'processingReceipts', 'processingSends',
+  'processingStages', 'processors', 'products', 'purchases', 'sales',
+  'suppliers', 'vouchers',
+];
+const DATE_FIELD = {
+  batches: 'date', finishedGoodsLots: 'date', inventoryMovements: 'date',
+  manufacturingOrders: 'date', processorBills: 'date', processingLosses: 'date',
+  processingReceipts: 'date', processingSends: 'date', purchases: 'date',
+  sales: 'date', vouchers: 'date',
+};
+
 /**
  * Ordered migrations. Never edit an applied migration — add a new one.
  * `version` is the identity and must stay unique.
@@ -74,6 +92,78 @@ const MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS idx_materials_code
           ON materials(code);
       `);
+    },
+  },
+  {
+    version: '002',
+    name: 'normalize-blob-to-rows',
+    /**
+     * One-time data migration (Phase 3): move every array collection out of the
+     * single erp-storage JSON blob into its own normalized (id, date, data) row
+     * table. This is what removes the single-string size ceiling and makes
+     * per-save cost proportional to the change.
+     *
+     * Idempotent: uses UPSERT (ON CONFLICT) so a re-run overwrites rows with
+     * the blob's version — the blob is the source of truth during migration.
+     * Runs in the migration's own transaction; the version is recorded only on
+     * full success, so a failure rolls back and retries next boot. The
+     * pre-migration VACUUM INTO snapshot (taken by runMigrations) is the rollback.
+     *
+     * The blob is intentionally NOT deleted here: the normalized path is
+     * verified over a full boot cycle before the blob is retired, and the
+     * NormalizedStorageAdapter falls back to the blob if rows are empty.
+     */
+    up(db) {
+      const blobRow = db
+        .prepare("SELECT value FROM key_value_store WHERE key = ?")
+        .get('erp-storage');
+      if (!blobRow || !blobRow.value) {
+        // No legacy blob (fresh install) — nothing to migrate.
+        return;
+      }
+
+      let state;
+      try {
+        const parsed = JSON.parse(blobRow.value);
+        state = (parsed && typeof parsed === 'object' && 'state' in parsed) ? parsed.state : parsed;
+      } catch (e) {
+        throw new Error('normalize-blob-to-rows: erp-storage blob is not valid JSON');
+      }
+      if (!state || typeof state !== 'object') {
+        return;
+      }
+
+      const insert = new Map();
+      for (const c of NORMALIZED_COLLECTIONS) {
+        const rows = state[c];
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        const stmt = db.prepare(
+          `INSERT INTO ${c} (id, date, data) VALUES (?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET date = excluded.date, data = excluded.data`
+        );
+        for (const row of rows) {
+          if (!row || typeof row !== 'object' || typeof row.id !== 'string') continue;
+          const dateField = DATE_FIELD[c];
+          const date = dateField ? (row[dateField] ?? null) : null;
+          stmt.run(row.id, date, JSON.stringify(row));
+        }
+        insert.set(c, rows.length);
+      }
+
+      // Verify: each normalized table's row count must match the blob's count.
+      const counts = {};
+      for (const c of NORMALIZED_COLLECTIONS) {
+        counts[c] = db.prepare(`SELECT COUNT(*) AS c FROM ${c}`).get().c;
+      }
+      const mismatches = [];
+      for (const [c, expected] of insert) {
+        if (counts[c] !== expected) mismatches.push(`${c}: blob=${expected} rows=${counts[c]}`);
+      }
+      if (mismatches.length > 0) {
+        throw new Error('normalize-blob-to-rows: row-count mismatch — ' + mismatches.join(', '));
+      }
+      console.log('[Migrations] normalize-blob-to-rows: migrated',
+        JSON.stringify([...insert.entries()].map(([c, n]) => `${c}=${n}`).join(', ')));
     },
   },
 ];

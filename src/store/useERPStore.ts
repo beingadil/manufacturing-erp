@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { SQLiteStorageAdapter } from '../database/sqlite/SQLiteStorageAdapter';
+import { NormalizedStorageAdapter } from '../database/normalized/normalizedAdapter';
 import { AccountingEngine } from '../lib/accounting/AccountingEngine';
 import { getSystemAccountBySubtype, getSystemCOGSAccount, getSystemInventoryAccount } from '../lib/accounting/accountClassification';
 import {
@@ -2669,7 +2669,7 @@ export const useERPStore = create<ERPState>()(
         }
         return persisted as ERPState;
       },
-      storage: createJSONStorage(() => SQLiteStorageAdapter)
+      storage: createJSONStorage(() => NormalizedStorageAdapter)
     }
   )
 );
